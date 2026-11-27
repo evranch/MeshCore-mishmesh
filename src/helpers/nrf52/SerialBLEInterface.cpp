@@ -136,7 +136,7 @@ void SerialBLEInterface::begin(const char* prefix, char* name, uint32_t pin_code
   #endif
   
   Bluefruit.configPrphBandwidth(BANDWIDTH_MAX);
-  Bluefruit.begin();
+  Bluefruit.begin(1,1);
  
   char dev_name[32+16];
   if (strcmp(name, "@@MAC") == 0) {
