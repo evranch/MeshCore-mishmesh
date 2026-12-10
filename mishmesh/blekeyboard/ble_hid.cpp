@@ -20,6 +20,8 @@
  * separately before wiring this into a multi-role device.
  */
 
+#include "ble_hid.h"
+
 #include <bluefruit.h>
 
 #define KBD_DEBUG 0
@@ -125,7 +127,6 @@ static void restoreMainRoleSecurity() {
 }
 
 // --- Connection state, visible to the consumer ---
-enum class KeyboardConnectionState { Disconnected, Scanning, Connecting, Paired };
 
 static volatile KeyboardConnectionState g_connState = KeyboardConnectionState::Disconnected;
 
@@ -349,8 +350,8 @@ void bleKeyboardLoop() {
 void keyboardLoop() {
   bleKeyboardLoop();
 
-  char c;
-  while (keyboardReadChar(c)) {
-    Serial.print(c); // replace with whatever your target device does with input
-  }
+  /*   char c;
+    while (keyboardReadChar(c)) {
+      Serial.print(c); // replace with whatever your target device does with input
+    } */
 }
