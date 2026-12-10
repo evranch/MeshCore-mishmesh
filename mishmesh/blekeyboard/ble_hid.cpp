@@ -147,10 +147,6 @@ bool keyboardConnected() {
   return (g_connState == KeyboardConnectionState::Paired);
 }
 
-bool keyboardIsConnected() {
-  return g_connState == KeyboardConnectionState::Paired;
-}
-
 // --- Connection bookkeeping ---
 static uint16_t g_hidConnHandle = BLE_CONN_HANDLE_INVALID;
 static bool g_hidSecuredHandled = false;
