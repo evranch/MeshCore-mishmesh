@@ -102,6 +102,11 @@ public:
     return true;
   }
 
+  size_t available() const {
+    size_t h = head_, t = tail_; // snapshot once, in case producer writes concurrently
+    return (h >= t) ? (h - t) : (CAPACITY - t + h);
+  }
+
 private:
   char buf_[CAPACITY] = { 0 };
   volatile size_t head_ = 0;
@@ -109,6 +114,10 @@ private:
 };
 
 static CharRingBuffer g_keyQueue;
+
+size_t keyboardAvailable() {
+  return g_keyQueue.available();
+}
 
 bool keyboardReadChar(char &c) {
   return g_keyQueue.pop(c);
@@ -132,6 +141,10 @@ static volatile KeyboardConnectionState g_connState = KeyboardConnectionState::D
 
 KeyboardConnectionState keyboardConnectionState() {
   return g_connState;
+}
+
+bool keyboardConnected() {
+  return (g_connState == KeyboardConnectionState::Paired);
 }
 
 bool keyboardIsConnected() {

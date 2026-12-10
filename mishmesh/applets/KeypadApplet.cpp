@@ -5,6 +5,7 @@
 #include <mishmesh/core/AppletHost.h>
 #include <mishmesh/text/Fonts.h>
 #include <mishmesh/text/KeyboardLayouts.h>
+#include <mishmesh/blekeyboard/ble_hid.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -440,6 +441,26 @@ int KeypadApplet::onRender(Canvas& c) {
   } else if (_pending && (_now - _lastTapMs) >= tapTimeout()) {
     commitPending();
   }
+
+    // If there is a character in the keyboard buffer, append it to the buffer
+  if (keyboardAvailable()) {
+    char c;
+    while (keyboardReadChar(c)) {
+      // Handle backspaces the same as the keypad does
+      if (c == '\b') {
+        if (_cursor > 0) {
+          uint16_t p = prevCodepoint(_cursor);
+          while (_cursor > p) {
+            deleteCharAt(_cursor - 1);
+            _cursor--;
+          }
+        }
+      } else {
+          if (insertCharAt(_cursor, c)) _cursor++;
+      }
+    }
+  }
+  
 
   const int tagW = 20;
   const int topH = 13;
