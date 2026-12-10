@@ -10,6 +10,7 @@
 #include <mishmesh/core/UiPrefs.h>
 #include <mishmesh/core/TelemetryDecode.h>
 #include <mishmesh/core/Mention.h>
+#include <mishmesh/blekeyboard/ble_hid.h>
 #include <helpers/AdvertDataHelpers.h>   // ADV_TYPE_CHAT
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
   #include <malloc.h>
@@ -367,6 +368,7 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   _userBtn->begin();
   _host->addSource(_userBtn);
 #endif
+  keyboardStart();
   _sound.play(mishmesh::sound::SoundId::BootJingle);
 }
 
@@ -612,6 +614,7 @@ void UITask::loop() {
     // history even when it wasn't on screen.
     _airtime.tick(millis(), the_mesh.getTotalAirTime(), the_mesh.getReceiveAirTime());
     _host->loop(millis());
+    keyboardLoop();
   }
 }
 
