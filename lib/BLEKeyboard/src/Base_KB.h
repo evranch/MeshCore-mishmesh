@@ -3,7 +3,6 @@
 #include <stdint.h>
 #include <string.h>
 
-
 // Unshifted and shifted ASCII, indexed by HID keyboard usage ID.
 // Covers 0x04-0x38 (letters, digits, and the common punctuation/control keys).
 static const char keycode_to_ascii[] = {
@@ -11,37 +10,38 @@ static const char keycode_to_ascii[] = {
     /*0x04*/ 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm',
     'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
     /*0x1e*/ '1', '2', '3', '4', '5', '6', '7', '8', '9', '0',
-    /*0x28*/ '\n', '\e', '\b', '\t', ' ', '-', '=', '[', ']', '\\', '#', ';', '\'', '`', ',', '.', '/'};
+    /*0x28*/ '\n', 0, '\b', '\t', ' ', '-', '=', '[', ']', '\\', '#', ';', '\'', '`', ',', '.', '/'};
 
 static const char keycode_to_ascii_shifted[] = {
     /*0x00*/ 0, 0, 0, 0,
     /*0x04*/ 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M',
     'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
     /*0x1e*/ '!', '@', '#', '$', '%', '^', '&', '*', '(', ')',
-    /*0x28*/ '\n', '\e', '\b', '\t', ' ', '_', '+', '{', '}', '|', '~', ':', '"', '~', '<', '>', '?'};
+    /*0x28*/ '\n', 0, '\b', '\t', ' ', '_', '+', '{', '}', '|', '~', ':', '"', '~', '<', '>', '?'};
 
+template <typename T, uint8_t N>
 class CharRingBuffer
 {
 public:
     static constexpr size_t CAPACITY = 32;
 
-    bool push(char c)
+    bool push(T v)
     {
         size_t nextHead = (head_ + 1) % CAPACITY;
         if (nextHead == tail_)
         {
             tail_ = (tail_ + 1) % CAPACITY; // drop oldest rather than block
         }
-        buf_[head_] = c;
+        buf_[head_] = v;
         head_ = nextHead;
         return true;
     }
 
-    bool pop(char &c)
+    bool pop(T &v)
     {
         if (tail_ == head_)
             return false;
-        c = buf_[tail_];
+        v = buf_[tail_];
         tail_ = (tail_ + 1) % CAPACITY;
         return true;
     }
@@ -55,7 +55,7 @@ public:
     bool empty() const { return head_ == tail_; }
 
 private:
-    char buf_[CAPACITY] = {0};
+    T buf_[CAPACITY] = {};
     volatile size_t head_ = 0;
     volatile size_t tail_ = 0;
 };
@@ -66,6 +66,20 @@ enum class KeyboardConnectionState
     Scanning,
     Connecting,
     Paired
+};
+
+enum class KeyEvent : uint8_t
+{
+    Up,
+    Down,
+    Left,
+    Right,
+    Delete, // forward delete, HID 0x4C
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Escape,
 };
 
 // --- Two possible input report shapes ---
@@ -88,7 +102,9 @@ public:
     KeyboardConnectionState connState = KeyboardConnectionState::Disconnected;
 
     size_t available();
+    size_t availableEvent();
     bool readChar(char &c);
+    bool readEvent(KeyEvent &c);
     bool connected();
     virtual void begin();
     virtual void loop();
@@ -96,6 +112,7 @@ public:
 protected:
     void handleKeyReport(uint8_t modifier, const uint8_t *keycodes);
 
-    uint8_t g_lastKeycodes[6] = {0};
-    CharRingBuffer g_keyQueue;
+    uint8_t lastKeycodes[6] = {0};
+    CharRingBuffer<char, 32> keyQueue;
+    CharRingBuffer<KeyEvent, 8> keyEventQueue;
 };

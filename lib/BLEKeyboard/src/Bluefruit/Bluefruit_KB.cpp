@@ -19,7 +19,7 @@
  * with it — see the toggle-around-pairing approach discussed
  * separately before wiring this into a multi-role device.
  */
-
+#ifdef NRF52_PLATFORM
 #include <bluefruit.h>
 #include "Bluefruit_KB.h"
 
@@ -260,3 +260,4 @@ void BluefruitKeyboard::loop()
 {
     pollHidSecurity();
 }
+#endif

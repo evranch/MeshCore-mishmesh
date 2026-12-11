@@ -1,4 +1,5 @@
 #pragma once
+#ifdef NRF52_PLATFORM
 
 #include <bluefruit.h>
 #include "Base_KB.h"
@@ -52,3 +53,5 @@ private:
         instance_ptr->_disconnect_callback(conn_handle, reason);
     }
 };
+
+#endif

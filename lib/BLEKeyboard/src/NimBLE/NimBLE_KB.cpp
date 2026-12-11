@@ -1,263 +1,187 @@
 /*
- * BLE HID Keyboard Client for nRF52 (Bluefruit)
- * Adafruit_nRF52_Arduino / Bluefruit52Lib
+ * NimBLE HID Keyboard Client for ESP32
  *
- * Connects to any BLE HID keyboard (Just Works pairing), decodes
- * keystrokes from the boot keyboard characteristic and/or any
- * Report-mode input report characteristic (0x2A4D), disambiguated
- * purely by notification length since Bluefruit's public API has no
- * way to read the Report Reference (0x2908) descriptor. Decoded ASCII
- * is pushed onto a portable SPSC ring buffer for loop()/consumers.
+ * Connects to generic keyboards using
  *
  * Set KBD_DEBUG to 1 for verbose scan/pairing/raw-byte logging.
- *
- * IMPORTANT — security scope: this file calls Bluefruit.Security
- * directly (setIOCaps/setSecuredCallback), which are GLOBAL singletons
- * shared with any other BLE role on this device (e.g. a main central
- * client with its own MITM pairing). If this device also runs another
- * role with different security requirements, these calls will collide
- * with it — see the toggle-around-pairing approach discussed
- * separately before wiring this into a multi-role device.
  */
 #ifdef ESP32
-#include <bluefruit.h>
-#include "Bluefruit_KB.h"
 
-// --- Standard HID UUIDs ---
-// Boot keyboard input/output use fixed 16-bit UUIDs; Report-mode input
-// reports all share UUID16_CHR_REPORT (0x2A4D) and are told apart only
-// by the Report Reference descriptor, which we can't read here — see
-// above. We instead declare several 0x2A4D slots and let discovery
-// fill as many as are present, then decode whatever arrives by length.
-static const uint8_t MAX_REPORT_SLOTS = 5; // Bluefruit's array-discover max per call
+#include <Arduino.h>
+#include "NimBLE_KB.h"
 
-BLEClientService g_hidService(UUID16_SVC_HUMAN_INTERFACE_DEVICE);
-BLEClientCharacteristic g_kbdBootInput(UUID16_CHR_BOOT_KEYBOARD_INPUT_REPORT);
-BLEClientCharacteristic g_reportSlots[MAX_REPORT_SLOTS] =
-    {
-        BLEClientCharacteristic(UUID16_CHR_REPORT),
-        BLEClientCharacteristic(UUID16_CHR_REPORT),
-        BLEClientCharacteristic(UUID16_CHR_REPORT),
-        BLEClientCharacteristic(UUID16_CHR_REPORT),
-        BLEClientCharacteristic(UUID16_CHR_REPORT),
-};
-
-BluefruitKeyboard *BluefruitKeyboard::instance_ptr = nullptr;
-
-// Restore the main role's exact security configuration — IO caps, MITM,
-// static PIN, and both pairing callbacks — all of which are global
-// Bluefruit.Security singletons temporarily overridden to pair the HID
-// keyboard with Just Works. Mirrors the setup in SerialBLEInterface.cpp
-// verbatim so the main role's BLE UART connection behaves identically
-// to before the keyboard was paired.
-
-void BluefruitKeyboard::restoreMainRoleSecurity()
-{
-    DBG("Restoring main-role security settings...\n");
-    Bluefruit.Security.setMITM(true);
-    Bluefruit.Security.setIOCaps(true, false, false);
-}
-
-// Single notify callback shared by the boot characteristic and every
-// discovered report-mode slot. Bluefruit's signature passes the
-// characteristic by pointer so we don't need separate callbacks per slot.
-void BluefruitKeyboard::_kbdNotifyCB(BLEClientCharacteristic *chr, uint8_t *data, uint16_t len)
+void NimBLEKeyboard::kbdNotifyCB(NimBLERemoteCharacteristic *chr, uint8_t *data, size_t len, bool isNotify)
 {
 #if KBD_DEBUG
-    DBG("[RAW %u bytes from handle %u] ", (unsigned)len, chr->valueHandle());
-    for (uint16_t i = 0; i < len; i++)
-        DBG("%02X ", data[i]);
-    DBG("\n");
+  DBG("[RAW %u bytes] ", (unsigned)len);
+  for (size_t i = 0; i < len; i++)
+    DBG("%02X ", data[i]);
+  DBG("\n");
 #endif
 
-    if (len == sizeof(hid_boot_keyboard_t))
-    {
-        hid_boot_keyboard_t r;
-        memcpy(&r, data, sizeof(r));
-        handleKeyReport(r.modifier, r.keycode);
-    }
-    else if (len == sizeof(hid_report_keyboard_t))
-    {
-        hid_report_keyboard_t r;
-        memcpy(&r, data, sizeof(r));
-        handleKeyReport(r.modifier, r.keycode);
-    }
-    // Any other length (media-key / vendor reports, etc.) is ignored.
-    // These are assumed to be small/infrequent per keyboard behavior
-    // observed so far; a keyboard that sends large, frequent reports
-    // on an unneeded report ID could still cost some CPU time decoding
-    // attempts here, but won't be mis-decoded as keystrokes.
+  if (len == sizeof(hid_boot_keyboard_t))
+  {
+    hid_boot_keyboard_t r;
+    memcpy(&r, data, sizeof(r));
+    handleKeyReport(r.modifier, r.keycode);
+  }
+  else if (len == sizeof(hid_report_keyboard_t))
+  {
+    hid_report_keyboard_t r;
+    memcpy(&r, data, sizeof(r));
+    handleKeyReport(r.modifier, r.keycode);
+  }
+  // Other lengths (media/F-key reports, etc.) intentionally ignored.
 }
 
-// --- Post-auth setup ---
-void BluefruitKeyboard::tryPostAuthSetup()
+// Post-auth setup, run from loop() to avoid blocking the BT host task
+void NimBLEKeyboard::tryPostAuthSetup()
 {
-    if (g_subscribed)
-        return;
+  if (subscribed)
+    return;
 
-    restoreMainRoleSecurity(); // put security back before doing anything else
+  bool anySubscribed = false;
+  if (bootInputChr && bootInputChr->canNotify())
+  {
+    bool ok = bootInputChr->subscribe(true, [this](NimBLERemoteCharacteristic *chr, uint8_t *data, size_t len, bool isNotify)
+                                      { kbdNotifyCB(chr, data, len, isNotify); });
+    DBG("Boot keyboard subscribe %s\n", ok ? "succeeded" : "failed");
+    anySubscribed |= ok;
+  }
+  if (reportInputChr && reportInputChr->canNotify())
+  {
+    bool ok = reportInputChr->subscribe(true, [this](NimBLERemoteCharacteristic *chr, uint8_t *data, size_t len, bool isNotify)
+                                        { kbdNotifyCB(chr, data, len, isNotify); });
+    DBG("Report (ID 1) subscribe %s\n", ok ? "succeeded" : "failed");
+    anySubscribed |= ok;
+  }
+  subscribed = anySubscribed;
 
-    bool anySubscribed = false;
-
-    if (g_kbdBootInput.discovered())
-    {
-        g_kbdBootInput.setNotifyCallback(kbdNotifyCB);
-        bool ok = g_kbdBootInput.enableNotify();
-        DBG("Boot keyboard subscribe %s\n", ok ? "succeeded" : "failed");
-        anySubscribed |= ok;
-    }
-
-    for (uint8_t i = 0; i < MAX_REPORT_SLOTS; i++)
-    {
-        if (!g_reportSlots[i].discovered())
-            continue;
-        g_reportSlots[i].setNotifyCallback(kbdNotifyCB);
-        bool ok = g_reportSlots[i].enableNotify();
-        DBG("Report slot %u subscribe %s\n", i, ok ? "succeeded" : "failed");
-        anySubscribed |= ok;
-    }
-
-    g_subscribed = anySubscribed;
-
-    if (anySubscribed)
-    {
-        connState = KeyboardConnectionState::Paired;
-        Serial.printf("[Keyboard] Paired and ready.\n");
-    }
+  if (anySubscribed)
+  {
+    connState = KeyboardConnectionState::Paired;
+    DBG("Keyboard Paired");
+  }
 }
 
-// --- Security: connection polled for 'secured', NOT via the shared
-// Bluefruit.Security.setSecuredCallback() singleton, since that
-// callback slot may already be owned by another role on this device. ---
-void BluefruitKeyboard::pollHidSecurity()
+bool NimBLEKeyboard::connectToKeyboard()
 {
-    if (g_hidConnHandle == BLE_CONN_HANDLE_INVALID || g_hidSecuredHandled)
-        return;
+  NimBLEClient *pClient = nullptr;
 
-    static uint32_t lastPollLog = 0;
-    BLEConnection *conn = Bluefruit.Connection(g_hidConnHandle);
-
-#if KBD_DEBUG
-    uint32_t now = millis();
-    if (now - lastPollLog > 1000)
-    { // log once a second while waiting, not every loop() tick
-        DBG("Polling security: conn=%p secured=%s\n", (void *)conn, (conn && conn->secured()) ? "true" : "false");
-        lastPollLog = now;
-    }
-#endif
-
-    if (conn && conn->secured())
+  if (NimBLEDevice::getCreatedClientCount())
+  {
+    pClient = NimBLEDevice::getClientByPeerAddress(kbdDevice->getAddress());
+    if (pClient)
     {
-        g_hidSecuredHandled = true;
-        tryPostAuthSetup();
+      if (!pClient->connect(kbdDevice, false))
+        return false;
     }
-}
-
-// --- Central connect/disconnect callbacks ---
-void BluefruitKeyboard::_connect_callback(uint16_t conn_handle)
-{
-    DBG("[CB] Connected, handle=%u\n", conn_handle);
-    g_hidConnHandle = conn_handle;
-    g_hidSecuredHandled = false;
-    g_subscribed = false;
-    connState = KeyboardConnectionState::Connecting;
-
-    BLEConnection *conn = Bluefruit.Connection(conn_handle);
-
-    DBG("Discovering HID service...\n");
-    if (!g_hidService.discover(conn_handle))
+    else
     {
-        DBG("HID service not found\n");
-        conn->disconnect();
-        return;
+      pClient = NimBLEDevice::getDisconnectedClient();
     }
+  }
 
-    g_kbdBootInput.discover();
-    DBG("Boot keyboard input discovered: %s\n", g_kbdBootInput.discovered() ? "yes" : "no");
+  if (!pClient)
+  {
+    if (NimBLEDevice::getCreatedClientCount() >= NIMBLE_MAX_CONNECTIONS)
+      return false;
+    pClient = NimBLEDevice::createClient();
+    pClient->setClientCallbacks(&clientCallbacks, false);
+    pClient->setConnectTimeout(5 * 1000);
 
-    BLEClientCharacteristic *reportPtrs[MAX_REPORT_SLOTS];
-    for (uint8_t i = 0; i < MAX_REPORT_SLOTS; i++)
+    if (!pClient->connect(kbdDevice))
     {
-        reportPtrs[i] = &g_reportSlots[i];
+      NimBLEDevice::deleteClient(pClient);
+      return false;
     }
-    uint8_t foundCount = Bluefruit.Discovery.discoverCharacteristic(conn_handle, reportPtrs, MAX_REPORT_SLOTS);
-    DBG("Discovered %u Report (0x2A4D) characteristic(s)\n", foundCount);
+  }
 
-    if (!g_kbdBootInput.discovered() && foundCount == 0)
+  if (!pClient->isConnected() && !pClient->connect(kbdDevice))
+  {
+    return false;
+  }
+
+  DBG("Connected to: %s\n", pClient->getPeerAddress().toString().c_str());
+
+  NimBLERemoteService *hidSvc = pClient->getService(UUID_SVC_HID);
+  if (!hidSvc)
+  {
+    pClient->disconnect();
+    return false;
+  }
+
+  bootInputChr = hidSvc->getCharacteristic(UUID_CHR_BOOT_KBD_INPUT);
+  reportInputChr = nullptr;
+
+  for (auto &chr : hidSvc->getCharacteristics(true))
+  {
+    NimBLERemoteDescriptor *reportRef = chr->getDescriptor(UUID_DSC_REPORT_REF);
+    if (!reportRef)
+      continue;
+    std::string val = reportRef->readValue();
+    if (val.size() < 2)
+      continue;
+    uint8_t reportId = (uint8_t)val[0];
+    uint8_t reportType = (uint8_t)val[1];
+    if (reportId == 1 && reportType == 1 && chr->canNotify())
     {
-        DBG("No usable keyboard input characteristic found\n");
-        conn->disconnect();
-        return;
+      reportInputChr = chr;
+      break;
     }
+  }
 
-    // Temporarily force Just Works for this pairing request — the
-    // K250 (and likely most simple BLE keyboards) only supports Just
-    // Works or Passkey Entry, and this device's main role may have
-    // configured MITM-requiring IO caps globally.
-    DBG("Switching security to Just Works for HID pairing...\n");
-    Bluefruit.Security.setMITM(false);
-    Bluefruit.Security.setIOCaps(false, false, false); // display=no, yesno=no, keyboard=no -> IO_CAPS_NONE
+  if (!bootInputChr && !reportInputChr)
+  {
+    DBG("No usable keyboard input characteristic found\n");
+    pClient->disconnect();
+    return false;
+  }
 
-    DBG("Requesting pairing...\n");
-    bool pairOk = conn->requestPairing();
-    DBG("requestPairing() returned: %s\n", pairOk ? "true" : "false");
+  DBG("Requesting secure connection...\n");
+  if (!pClient->secureConnection())
+  {
+    pClient->disconnect();
+    return false;
+  }
+
+  return true;
 }
 
-void BluefruitKeyboard::_disconnect_callback(uint16_t conn_handle, uint8_t reason)
+void NimBLEKeyboard::begin()
 {
-    DBG("[CB] Disconnected, reason = 0x%02X\n", reason);
-    if (conn_handle == g_hidConnHandle)
+  NimBLEDevice::init("ESP32-HID-Client");
+  NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
+  NimBLEDevice::setSecurityAuth(true, false, false); // bond, no MITM, legacy pairing
+
+  NimBLEScan *pScan = NimBLEDevice::getScan();
+  pScan->setScanCallbacks(&scanCallbacks, false);
+  pScan->setInterval(100);
+  pScan->setWindow(100);
+  pScan->setActiveScan(true);
+  pScan->start(scanTimeMs);
+
+  connState = KeyboardConnectionState::Scanning;
+  DBG("Scanning for HID devices\n");
+}
+
+void NimBLEKeyboard::loop()
+{
+  if (readyForPostAuth)
+  {
+    readyForPostAuth = false;
+    tryPostAuthSetup();
+  }
+
+  if (doConnect)
+  {
+    doConnect = false;
+    if (!connectToKeyboard())
     {
-        g_hidConnHandle = BLE_CONN_HANDLE_INVALID;
-        g_hidSecuredHandled = false;
-        g_subscribed = false;
+      connState = KeyboardConnectionState::Scanning;
+      NimBLEDevice::getScan()->start(scanTimeMs, false, true);
     }
-    connState = KeyboardConnectionState::Scanning;
-    // Bluefruit.Scanner.restartOnDisconnect(true) (set in init) handles
-    // restarting the scan automatically.
+  }
 }
 
-static void scan_callback(ble_gap_evt_adv_report_t *report)
-{
-    DBG("Found HID device, connecting...\n");
-    Bluefruit.Central.connect(report);
-    // Scanner is configured with filterService(), so this callback
-    // only fires for devices actually advertising the HID service.
-}
-
-// Call this BEFORE your existing Bluefruit.begin(1, 1).
-void BluefruitKeyboard::registerServices()
-{
-    g_hidService.begin();
-
-    g_kbdBootInput.begin(&g_hidService);
-
-    for (uint8_t i = 0; i < MAX_REPORT_SLOTS; i++)
-    {
-        g_reportSlots[i].begin(&g_hidService);
-    }
-}
-
-// Call this AFTER your existing Bluefruit.begin(1, 1).
-void BluefruitKeyboard::begin()
-{
-
-    Bluefruit.Central.setConnectCallback(connect_callback);
-    Bluefruit.Central.setDisconnectCallback(disconnect_callback);
-
-    Bluefruit.Scanner.setRxCallback(scan_callback);
-    Bluefruit.Scanner.restartOnDisconnect(true);
-    Bluefruit.Scanner.setInterval(160, 80);
-    Bluefruit.Scanner.filterService(g_hidService);
-    Bluefruit.Scanner.useActiveScan(true);
-    Bluefruit.Scanner.start(0);
-
-    connState = KeyboardConnectionState::Scanning;
-    DBG("Scanning for HID devices\n");
-}
-
-void BluefruitKeyboard::loop()
-{
-    pollHidSecurity();
-}
 #endif
