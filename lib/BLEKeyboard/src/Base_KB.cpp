@@ -25,6 +25,12 @@ void BaseKeyboard::handleKeyReport(uint8_t modifier, const uint8_t *keycodes)
 
         switch (kc)
         {
+        case 0x28: // Enter -> event, Shift+Enter -> '\n'
+            if (shift)
+                keyQueue.push('\n');
+            else
+                keyEventQueue.push(KeyEvent::Enter);
+            break;
         case 0x29:
             keyEventQueue.push(KeyEvent::Escape);
             break; // was '\e' in the char table

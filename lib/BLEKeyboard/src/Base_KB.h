@@ -5,12 +5,13 @@
 
 // Unshifted and shifted ASCII, indexed by HID keyboard usage ID.
 // Covers 0x04-0x38 (letters, digits, and the common punctuation/control keys).
+// Note that Shift+Enter is handled with a special branch so that Enter can be an event
 static const char keycode_to_ascii[] = {
     /*0x00*/ 0, 0, 0, 0,
     /*0x04*/ 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm',
     'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
     /*0x1e*/ '1', '2', '3', '4', '5', '6', '7', '8', '9', '0',
-    /*0x28*/ '\n', 0, '\b', '\t', ' ', '-', '=', '[', ']', '\\', '#', ';', '\'', '`', ',', '.', '/'};
+    /*0x28*/ 0, 0, '\b', '\t', ' ', '-', '=', '[', ']', '\\', '#', ';', '\'', '`', ',', '.', '/'};
 
 static const char keycode_to_ascii_shifted[] = {
     /*0x00*/ 0, 0, 0, 0,
@@ -70,6 +71,7 @@ enum class KeyboardConnectionState
 
 enum class KeyEvent : uint8_t
 {
+    None = 0,
     Up,
     Down,
     Left,
@@ -80,6 +82,7 @@ enum class KeyEvent : uint8_t
     PageUp,
     PageDown,
     Escape,
+    Enter,
 };
 
 // --- Two possible input report shapes ---
