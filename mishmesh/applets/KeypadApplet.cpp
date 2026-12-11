@@ -5,9 +5,11 @@
 #include <mishmesh/core/AppletHost.h>
 #include <mishmesh/text/Fonts.h>
 #include <mishmesh/text/KeyboardLayouts.h>
-#include "BLEKeyboard.h"
 #include <stdio.h>
 #include <string.h>
+#ifdef KEYBOARD
+#include "BLEKeyboard.h"
+#endif
 
 namespace mishmesh {
 
@@ -442,6 +444,7 @@ int KeypadApplet::onRender(Canvas& c) {
     commitPending();
   }
 
+#ifdef KEYBOARD
     // If there is a character in the keyboard buffer, append it to the buffer
   if (ble_kb.available()) {
     char c;
@@ -455,11 +458,14 @@ int KeypadApplet::onRender(Canvas& c) {
             _cursor--;
           }
         }
-      } else {
+      } else if (c == '\n') {   // This requires a Shift+Enter to send \n to avoid random presses
+        confirmAndExit();
+      }else {
           if (insertCharAt(_cursor, c)) _cursor++;
       }
     }
   }
+#endif
   
 
   const int tagW = 20;
