@@ -1,0 +1,54 @@
+#pragma once
+
+#include <bluefruit.h>
+#include "Base_KB.h"
+
+#if KBD_DEBUG
+#define DBG(...) Serial.printf(__VA_ARGS__)
+#else
+#define DBG(...)
+#endif
+
+class BluefruitKeyboard : public BaseKeyboard
+{
+public:
+    BluefruitKeyboard()
+    {
+        instance_ptr = this;
+    }
+    ~BluefruitKeyboard()
+    {
+        instance_ptr = nullptr;
+    }
+    void registerServices();
+    void begin();
+    void loop();
+
+private:
+    static BluefruitKeyboard *instance_ptr;
+    uint16_t g_hidConnHandle = BLE_CONN_HANDLE_INVALID;
+    bool g_hidSecuredHandled = false;
+    bool g_subscribed = false;
+
+    void pollHidSecurity();
+    void tryPostAuthSetup();
+    void restoreMainRoleSecurity();
+    void _kbdNotifyCB(BLEClientCharacteristic *chr, uint8_t *data, uint16_t len);
+    void _connect_callback(uint16_t conn_handle);
+    void _disconnect_callback(uint16_t conn_handle, uint8_t reason);
+
+    static void kbdNotifyCB(BLEClientCharacteristic *chr, uint8_t *data, uint16_t len)
+    {
+        instance_ptr->_kbdNotifyCB(chr, data, len);
+    }
+
+    static void connect_callback(uint16_t conn_handle)
+    {
+        instance_ptr->_connect_callback(conn_handle);
+    }
+
+    static void disconnect_callback(uint16_t conn_handle, uint8_t reason)
+    {
+        instance_ptr->_disconnect_callback(conn_handle, reason);
+    }
+};

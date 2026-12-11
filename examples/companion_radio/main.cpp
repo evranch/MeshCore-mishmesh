@@ -1,7 +1,7 @@
 #include <Arduino.h>   // needed for PlatformIO
 #include <Mesh.h>
 #include "MyMesh.h"
-#include <mishmesh/blekeyboard/ble_hid.h>
+#include "BLEKeyboard.h"
 
 // Believe it or not, this std C function is busted on some platforms!
 static uint32_t _atoi(const char* sp) {
@@ -161,7 +161,7 @@ void setup() {
 #endif
 
   // [mishmesh] Bluetooth services must be registered before begin()
-  bleKeyboardRegisterServices();
+  ble_kb.registerServices();
   // [/mishmesh]
 
 

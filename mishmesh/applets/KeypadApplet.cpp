@@ -5,7 +5,7 @@
 #include <mishmesh/core/AppletHost.h>
 #include <mishmesh/text/Fonts.h>
 #include <mishmesh/text/KeyboardLayouts.h>
-#include <mishmesh/blekeyboard/ble_hid.h>
+#include "BLEKeyboard.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -61,9 +61,9 @@ const char* KeypadApplet::groupCpAt(const char* g, int i, int* len) const {
 
 const char* KeypadApplet::cellLabel(int r, int c) const {
   if (_hexOnly) {
-    static const char* const HEX[16] = {"0","1","2","3","4","5","6","7",
+    static const char* const HEX_CHAR[16] = {"0","1","2","3","4","5","6","7",
                                         "8","9","A","B","C","D","E","F"};
-    if (c < 4) return HEX[r * 4 + c];
+    if (c < 4) return HEX_CHAR[r * 4 + c];
     return r == 3 ? "OK" : "";                  // DEL and the arrows are icons
   }
   if (_emojiPage) {
@@ -443,9 +443,9 @@ int KeypadApplet::onRender(Canvas& c) {
   }
 
     // If there is a character in the keyboard buffer, append it to the buffer
-  if (keyboardAvailable()) {
+  if (ble_kb.available()) {
     char c;
-    while (keyboardReadChar(c)) {
+    while (ble_kb.readChar(c)) {
       // Handle backspaces the same as the keypad does
       if (c == '\b') {
         if (_cursor > 0) {
