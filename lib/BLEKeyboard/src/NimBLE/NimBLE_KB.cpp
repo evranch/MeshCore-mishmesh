@@ -1,10 +1,11 @@
 /*
  * NimBLE HID Keyboard Client for ESP32
  *
- * Connects to generic keyboards using
+ * Connects to generic keyboards using BLE
  *
  * Set KBD_DEBUG to 1 for verbose scan/pairing/raw-byte logging.
  */
+
 #ifdef ESP32
 
 #include <Arduino.h>
@@ -31,7 +32,7 @@ void NimBLEKeyboard::kbdNotifyCB(NimBLERemoteCharacteristic *chr, uint8_t *data,
     memcpy(&r, data, sizeof(r));
     handleKeyReport(r.modifier, r.keycode);
   }
-  // Other lengths (media/F-key reports, etc.) intentionally ignored.
+  // Any other length (media-key / vendor reports, etc.) is ignored.
 }
 
 // Post-auth setup, run from loop() to avoid blocking the BT host task

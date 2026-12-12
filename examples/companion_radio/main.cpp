@@ -167,6 +167,7 @@ void setup() {
   // [mishmesh] Bluetooth services must be registered before begin()
 #ifdef KEYBOARD
   ble_kb.registerServices();
+  ble_kb.setMainSecurity(true, true, false, false); // Main BLE settings to restore after pairing
 #endif
   // [/mishmesh]
 

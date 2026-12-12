@@ -24,12 +24,20 @@ public:
     void registerServices();
     void begin();
     void loop();
+    void setMainSecurity(bool mitm, bool display, bool yes_no, bool keyboard)
+    {
+        _mitm = mitm;
+        _display = display;
+        _yes_no = yes_no;
+        _keyboard = keyboard;
+    }
 
 private:
     static BluefruitKeyboard *instance_ptr;
-    uint16_t g_hidConnHandle = BLE_CONN_HANDLE_INVALID;
-    bool g_hidSecuredHandled = false;
-    bool g_subscribed = false;
+    uint16_t hidConnHandle = BLE_CONN_HANDLE_INVALID;
+    bool hidSecuredHandled = false;
+    bool subscribed = false;
+    bool _mitm = false, _display = false, _yes_no = false, _keyboard = false;
 
     void pollHidSecurity();
     void tryPostAuthSetup();
